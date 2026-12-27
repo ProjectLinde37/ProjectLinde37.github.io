@@ -1154,11 +1154,11 @@
         // Images -> render alt text safely (avoids broken relative image paths)
         out = out.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt) => (alt ? `<em>[${alt}]</em>` : ''));
 
-        // Links (protect href attributes from bold/italic replacement)
+        // Links (protect only the opening tag so href is untouched while label keeps emphasis)
         out = out.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+&quot;[^&]*&quot;)?\)/g, (_, label, url) => {
           const safe = sanitizeUrl(url.replace(/&amp;/g, '&'), linkCtx);
           if (!safe) return label;
-          return stash(`<a href="${escapeHtml(safe)}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+          return `${stash(`<a href="${escapeHtml(safe)}" target="_blank" rel="noopener noreferrer">`)}${label}</a>`;
         });
 
         // Bold & italic
@@ -1166,10 +1166,8 @@
         out = out.replace(/__([^_]+)__/g, '<strong>$1</strong>');
         out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
 
-        // Restore protected spans (loop handles inline code nested inside link labels)
-        while (/\u0000SPAN(\d+)\u0000/.test(out)) {
-          out = out.replace(/\u0000SPAN(\d+)\u0000/g, (_, idx) => protectedSpans[Number(idx)]);
-        }
+        // Restore protected spans
+        out = out.replace(/\u0000SPAN(\d+)\u0000/g, (_, idx) => protectedSpans[Number(idx)]);
         return out;
       }
 
