@@ -986,14 +986,16 @@
           .replace(/'/g, '&#39;');
       }
 
-      function sanitizeUrl(raw, { allowImplicitHttps = false, repoBaseUrl = null } = {}) {
+      function sanitizeUrl(raw, { allowImplicitHttps = false, repoBaseUrl = null, repoUrl = null } = {}) {
         if (!raw || typeof raw !== 'string') return null;
         const trimmed = raw.trim();
         if (!trimmed) return null;
 
         let candidate = trimmed;
         if (!/^https?:\/\//i.test(candidate)) {
-          if (repoBaseUrl && !/^[a-z][a-z0-9+.-]*:/i.test(candidate) && !candidate.startsWith('#')) {
+          if (candidate.startsWith('#') && repoUrl) {
+            candidate = `${repoUrl.replace(/\/+$/, '')}${candidate}`;
+          } else if (repoBaseUrl && !/^[a-z][a-z0-9+.-]*:/i.test(candidate) && !candidate.startsWith('#')) {
             try {
               candidate = new URL(candidate, repoBaseUrl).href;
             } catch (_) {
@@ -1140,7 +1142,7 @@
       }
 
       /* Minimal safe Markdown renderer for README preview */
-      function renderInlineMarkdown(text, repoBaseUrl = null) {
+      function renderInlineMarkdown(text, linkCtx = {}) {
         let out = escapeHtml(text);
 
         // Inline code (protect contents from further formatting)
@@ -1155,7 +1157,7 @@
 
         // Links
         out = out.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+&quot;[^&]*&quot;)?\)/g, (_, label, url) => {
-          const safe = sanitizeUrl(url.replace(/&amp;/g, '&'), { repoBaseUrl });
+          const safe = sanitizeUrl(url.replace(/&amp;/g, '&'), linkCtx);
           if (!safe) return label;
           return `<a href="${escapeHtml(safe)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
         });
@@ -1170,7 +1172,7 @@
         return out;
       }
 
-      function renderMarkdown(md, repoBaseUrl = null) {
+      function renderMarkdown(md, linkCtx = {}) {
         const lines = md.replace(/\r\n/g, '\n').split('\n');
         const html = [];
         let i = 0;
@@ -1210,7 +1212,7 @@
             const headingText = headingMatch[2].trim();
             if (headingText) {
               const level = headingMatch[1].length;
-              html.push(`<h${level}>${renderInlineMarkdown(headingText, repoBaseUrl)}</h${level}>`);
+              html.push(`<h${level}>${renderInlineMarkdown(headingText, linkCtx)}</h${level}>`);
             }
             i++;
             continue;
@@ -1223,7 +1225,7 @@
               quoteLines.push(lines[i].replace(/^>\s?/, ''));
               i++;
             }
-            html.push(`<blockquote><p>${renderInlineMarkdown(quoteLines.join(' '), repoBaseUrl)}</p></blockquote>`);
+            html.push(`<blockquote><p>${renderInlineMarkdown(quoteLines.join(' '), linkCtx)}</p></blockquote>`);
             continue;
           }
 
@@ -1231,7 +1233,7 @@
           if (/^\s*[-*+]\s+/.test(line)) {
             const items = [];
             while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
-              items.push(`<li>${renderInlineMarkdown(lines[i].replace(/^\s*[-*+]\s+/, ''), repoBaseUrl)}</li>`);
+              items.push(`<li>${renderInlineMarkdown(lines[i].replace(/^\s*[-*+]\s+/, ''), linkCtx)}</li>`);
               i++;
             }
             html.push(`<ul>${items.join('')}</ul>`);
@@ -1242,7 +1244,7 @@
           if (/^\s*\d+\.\s+/.test(line)) {
             const items = [];
             while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-              items.push(`<li>${renderInlineMarkdown(lines[i].replace(/^\s*\d+\.\s+/, ''), repoBaseUrl)}</li>`);
+              items.push(`<li>${renderInlineMarkdown(lines[i].replace(/^\s*\d+\.\s+/, ''), linkCtx)}</li>`);
               i++;
             }
             html.push(`<ol>${items.join('')}</ol>`);
@@ -1260,7 +1262,7 @@
             i++;
           }
           if (paraLines.length) {
-            html.push(`<p>${renderInlineMarkdown(paraLines.join(' '), repoBaseUrl)}</p>`);
+            html.push(`<p>${renderInlineMarkdown(paraLines.join(' '), linkCtx)}</p>`);
           } else {
             i++;
           }
@@ -1614,7 +1616,10 @@
         if (!bodyEl || !statusEl || !sectionEl) return;
 
         const branch = repo.default_branch || 'main';
-        const repoBaseUrl = `${repoUrl.replace(/\/+$/, '')}/blob/${encodeURIComponent(branch)}/`;
+        const linkCtx = {
+          repoBaseUrl: `${repoUrl.replace(/\/+$/, '')}/blob/${encodeURIComponent(branch)}/`,
+          repoUrl
+        };
 
         try {
           const rawMd = await fetchGitHub(`/repos/${GITHUB_USER}/${encodeURIComponent(repo.name)}/readme`, { raw: true });
@@ -1633,7 +1638,7 @@
             : trimmed;
 
           statusEl.textContent = isTruncated ? 'Introduction' : 'README.md';
-          bodyEl.innerHTML = renderMarkdown(previewText, repoBaseUrl);
+          bodyEl.innerHTML = renderMarkdown(previewText, linkCtx);
 
           if (isTruncated) {
             const footer = document.createElement('div');
@@ -1650,7 +1655,7 @@
             sectionEl.appendChild(footer);
 
             document.getElementById('readme-expand-btn').addEventListener('click', () => {
-              bodyEl.innerHTML = renderMarkdown(trimmed, repoBaseUrl);
+              bodyEl.innerHTML = renderMarkdown(trimmed, linkCtx);
               statusEl.textContent = 'README.md';
               footer.remove();
             });
